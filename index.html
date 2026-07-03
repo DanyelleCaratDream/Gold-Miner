@@ -1,0 +1,2165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gold Mine Escape</title>
+<style>
+/* ============================================================
+   CSS Custom Properties (Design Tokens)
+   ============================================================ */
+:root {
+  --gold-primary: #FFD700;
+  --gold-dark: #B8860B;
+  --gold-light: #FFEC8B;
+  --cave-brown: #8B4513;
+  --cave-deep: #3E2723;
+  --cave-surface: #5D3A1A;
+  --rock-gray: #78909C;
+  --rock-dark: #546E7A;
+  --health-red: #FF4444;
+  --health-green: #4CAF50;
+  --health-yellow: #FFC107;
+  --diamond-cyan: #00E5FF;
+  --warning-orange: #FF9800;
+  --text-cream: #FFF8E1;
+  --panel-bg: rgba(62, 39, 35, 0.85);
+  --cell-size: 72px;
+  --gap-size: 6px;
+  --border-radius: 12px;
+  --font-mono: 'Courier New', 'Roboto Mono', monospace;
+  --font-body: 'Segoe UI', system-ui, sans-serif;
+  --shadow-gold: 0 0 20px rgba(255, 215, 0, 0.4);
+  --transition-speed: 0.2s;
+}
+
+/* ============================================================
+   Global Reset & Base Styles
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-body);
+  background: radial-gradient(ellipse at center, #4A2C0A 0%, #1A0A00 100%);
+  color: var(--text-cream);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow-x: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Cave wall texture overlay */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background:
+    radial-gradient(circle at 20% 30%, rgba(139, 69, 19, 0.15) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(139, 69, 19, 0.1) 0%, transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(0,0,0,0.3) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ============================================================
+   Main Game Container
+   ============================================================ */
+.game-container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1100px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ============================================================
+   Game Title
+   ============================================================ */
+.game-title {
+  text-align: center;
+  font-size: 2.8rem;
+  font-weight: 900;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #FFF8DC 0%, #FFD700 30%, #B8860B 70%, #8B6914 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 3px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 15px rgba(255,215,0,0.3));
+  margin-bottom: 4px;
+  animation: titleGlow 3s ease-in-out infinite;
+}
+
+@keyframes titleGlow {
+  0%, 100% { filter: drop-shadow(0 3px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 15px rgba(255,215,0,0.3)); }
+  50% { filter: drop-shadow(0 3px 6px rgba(0,0,0,0.6)) drop-shadow(0 0 30px rgba(255,215,0,0.6)); }
+}
+
+.game-subtitle {
+  text-align: center;
+  font-size: 0.9rem;
+  color: #B8A080;
+  letter-spacing: 5px;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+/* ============================================================
+   Top Status Bar
+   ============================================================ */
+.status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--panel-bg);
+  border: 1px solid rgba(184, 134, 11, 0.3);
+  border-radius: var(--border-radius);
+  padding: 14px 24px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+
+.status-left, .status-center, .status-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-left { align-items: flex-start; }
+.status-right { align-items: flex-end; }
+
+.stat-gold {
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: var(--gold-primary);
+  text-shadow: 0 0 10px rgba(255,215,0,0.5);
+  animation: goldShimmer 2s ease-in-out infinite;
+}
+
+@keyframes goldShimmer {
+  0%, 100% { text-shadow: 0 0 10px rgba(255,215,0,0.5); }
+  50% { text-shadow: 0 0 25px rgba(255,215,0,0.9); }
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  color: #9E8A7A;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.stat-hp-container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stat-hp-text {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--health-green);
+}
+
+.hp-bar-outer {
+  width: 120px;
+  height: 12px;
+  background: rgba(0,0,0,0.5);
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+
+.hp-bar-inner {
+  height: 100%;
+  background: linear-gradient(90deg, var(--health-green), #81C784);
+  border-radius: 6px;
+  transition: width 0.4s ease, background 0.4s ease;
+}
+
+.hp-bar-inner.warning { background: linear-gradient(90deg, var(--health-yellow), #FFD54F); }
+.hp-bar-inner.danger { background: linear-gradient(90deg, var(--health-red), #FF5252); animation: hpPulse 0.5s ease-in-out infinite; }
+
+@keyframes hpPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.stat-moves {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  color: #B8A080;
+}
+
+/* Level badge */
+.level-badge {
+  background: linear-gradient(135deg, var(--gold-dark), #6B4513);
+  color: var(--gold-light);
+  padding: 4px 14px;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+}
+
+/* ============================================================
+   Main Game Layout (Grid + Side Panel)
+   ============================================================ */
+.game-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+/* ============================================================
+   Grid Container
+   ============================================================ */
+.grid-wrapper {
+  position: relative;
+  background: var(--panel-bg);
+  border: 2px solid rgba(184, 134, 11, 0.4);
+  border-radius: var(--border-radius);
+  padding: 16px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 40px rgba(0,0,0,0.6), inset 0 2px 0 rgba(255,255,255,0.05);
+  flex-shrink: 0;
+}
+
+.grid-container {
+  display: grid;
+  gap: var(--gap-size);
+  background: rgba(0,0,0,0.3);
+  padding: 8px;
+  border-radius: 8px;
+}
+
+/* ============================================================
+   Grid Cells
+   ============================================================ */
+.cell {
+  width: var(--cell-size);
+  height: var(--cell-size);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 1.3rem;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  position: relative;
+  transition: transform var(--transition-speed), box-shadow var(--transition-speed), filter var(--transition-speed);
+  border: 2px solid transparent;
+}
+
+.cell:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.2);
+  z-index: 2;
+}
+
+/* Cell types */
+.cell-empty {
+  background: linear-gradient(135deg, #6B4226, #4A2C0A);
+  border-color: rgba(139, 69, 19, 0.3);
+  color: transparent;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), inset 0 -2px 4px rgba(255,255,255,0.05);
+}
+
+.cell-gold {
+  background: linear-gradient(135deg, #FFD700, #B8860B, #FFD700);
+  border-color: rgba(255, 215, 0, 0.6);
+  color: #3E2723;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.3);
+  box-shadow: 0 4px 12px rgba(255, 215, 0, 0.4), inset 0 2px 0 rgba(255,255,255,0.3);
+  animation: goldCellShine 2s ease-in-out infinite;
+}
+
+@keyframes goldCellShine {
+  0%, 100% { box-shadow: 0 4px 12px rgba(255, 215, 0, 0.4), inset 0 2px 0 rgba(255,255,255,0.3); transform: scale(1); }
+  50% { box-shadow: 0 6px 20px rgba(255, 215, 0, 0.7), inset 0 3px 0 rgba(255,255,255,0.4); transform: scale(1.03); }
+}
+
+.cell-rock {
+  background: linear-gradient(135deg, #78909C, #546E7A, #607D8B);
+  border-color: rgba(120, 144, 156, 0.5);
+  color: #FF5252;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  box-shadow: 0 4px 8px rgba(0,0,0,0.5), inset 0 2px 0 rgba(255,255,255,0.1);
+  position: relative;
+}
+
+.cell-rock::after {
+  content: '';
+  position: absolute;
+  top: 15%; left: 20%;
+  width: 30%; height: 2px;
+  background: rgba(255,255,255,0.3);
+  transform: rotate(-20deg);
+  border-radius: 1px;
+}
+
+.cell-rock::before {
+  content: '';
+  position: absolute;
+  bottom: 25%; right: 30%;
+  width: 25%; height: 2px;
+  background: rgba(255,255,255,0.2);
+  transform: rotate(15deg);
+  border-radius: 1px;
+}
+
+.cell-exit {
+  background: linear-gradient(135deg, #00E5FF, #0097A7, #00BCD4);
+  border-color: rgba(0, 229, 255, 0.7);
+  color: #FFF;
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.8);
+  box-shadow: 0 0 25px rgba(0, 229, 255, 0.5), 0 0 50px rgba(0, 229, 255, 0.2), inset 0 2px 0 rgba(255,255,255,0.3);
+  animation: exitPortalGlow 1.5s ease-in-out infinite;
+  font-size: 1.6rem;
+}
+
+@keyframes exitPortalGlow {
+  0%, 100% { box-shadow: 0 0 25px rgba(0, 229, 255, 0.5), 0 0 50px rgba(0, 229, 255, 0.2); transform: scale(1); }
+  50% { box-shadow: 0 0 40px rgba(0, 229, 255, 0.8), 0 0 80px rgba(0, 229, 255, 0.4); transform: scale(1.05); }
+}
+
+.cell-player {
+  border-color: #4CAF50 !important;
+  box-shadow: 0 0 20px rgba(76, 175, 80, 0.6), 0 0 40px rgba(76, 175, 80, 0.3), inset 0 0 0 3px rgba(76, 175, 80, 0.5) !important;
+  animation: playerBounce 0.4s ease-out;
+  z-index: 3;
+}
+
+@keyframes playerBounce {
+  0% { transform: scale(0.8); }
+  40% { transform: scale(1.15); }
+  70% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+
+.cell-player::after {
+  content: '⛏️';
+  position: absolute;
+  font-size: 1.8rem;
+  pointer-events: none;
+  animation: pickaxeSwing 1s ease-in-out infinite;
+}
+
+@keyframes pickaxeSwing {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+
+.cell-path {
+  border-color: rgba(255, 215, 0, 0.6) !important;
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.3) !important;
+}
+
+/* start cell marker */
+.cell-start::before {
+  content: '🚪';
+  position: absolute;
+  top: -8px;
+  left: 4px;
+  font-size: 0.9rem;
+}
+
+/* ============================================================
+   Side Panel
+   ============================================================ */
+.side-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 260px;
+  max-width: 320px;
+}
+
+.panel-card {
+  background: var(--panel-bg);
+  border: 1px solid rgba(184, 134, 11, 0.3);
+  border-radius: var(--border-radius);
+  padding: 16px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+}
+
+.panel-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  color: var(--gold-dark);
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(184, 134, 11, 0.2);
+  padding-bottom: 8px;
+}
+
+/* Action Log */
+.action-log {
+  height: 200px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(184, 134, 11, 0.3) transparent;
+}
+
+.action-log::-webkit-scrollbar { width: 5px; }
+.action-log::-webkit-scrollbar-track { background: transparent; }
+.action-log::-webkit-scrollbar-thumb { background: rgba(184, 134, 11, 0.3); border-radius: 3px; }
+
+.log-entry { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+.log-gold { color: var(--gold-primary); }
+.log-rock { color: #FF5252; }
+.log-move { color: #B8A080; }
+.log-warning { color: var(--warning-orange); font-weight: bold; }
+.log-success { color: var(--health-green); font-weight: bold; }
+.log-danger { color: var(--health-red); font-weight: bold; }
+
+/* ============================================================
+   Controls (D-Pad)
+   ============================================================ */
+.controls-dpad {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  gap: 6px;
+  place-items: center;
+}
+
+.dpad-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgba(184, 134, 11, 0.4);
+  background: linear-gradient(135deg, rgba(139, 69, 19, 0.6), rgba(62, 39, 35, 0.8));
+  color: var(--text-cream);
+  font-size: 1.4rem;
+  cursor: pointer;
+  transition: all var(--transition-speed);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+}
+
+.dpad-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--gold-primary);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.5), 0 0 15px rgba(255,215,0,0.2);
+  background: linear-gradient(135deg, rgba(255, 215, 0, 0.2), rgba(139, 69, 19, 0.6));
+}
+
+.dpad-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+}
+
+.dpad-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.dpad-center { visibility: hidden; }
+
+/* ============================================================
+   Action Buttons
+   ============================================================ */
+.action-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.btn {
+  padding: 12px 20px;
+  border-radius: 25px;
+  border: none;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  transition: all var(--transition-speed);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  font-family: var(--font-body);
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(30%);
+}
+
+.btn-auto {
+  background: linear-gradient(135deg, #FFD700, #B8860B);
+  color: #3E2723;
+  border: 2px solid rgba(255, 215, 0, 0.5);
+  animation: autoPulse 2s ease-in-out infinite;
+}
+
+@keyframes autoPulse {
+  0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,0.3), 0 0 0 rgba(255,215,0,0); }
+  50% { box-shadow: 0 4px 12px rgba(0,0,0,0.3), 0 0 25px rgba(255,215,0,0.4); }
+}
+
+.btn-reset {
+  background: linear-gradient(135deg, #78909C, #546E7A);
+  color: #FFF;
+  border: 2px solid rgba(120, 144, 156, 0.5);
+}
+
+.btn-settings {
+  background: linear-gradient(135deg, #5D3A1A, #3E2723);
+  color: var(--text-cream);
+  border: 2px solid rgba(139, 69, 19, 0.5);
+}
+
+.btn-record {
+  background: linear-gradient(135deg, #FF4444, #C62828);
+  color: #FFF;
+  border: 2px solid rgba(255, 68, 68, 0.5);
+}
+
+.btn-export {
+  background: linear-gradient(135deg, #00E5FF, #0097A7);
+  color: #1A0A00;
+  border: 2px solid rgba(0, 229, 255, 0.5);
+}
+
+/* ============================================================
+   Settings Panel
+   ============================================================ */
+.settings-overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.8);
+  z-index: 100;
+  justify-content: center;
+  align-items: center;
+}
+
+.settings-overlay.active { display: flex; }
+
+.settings-panel {
+  background: linear-gradient(135deg, #3E2723, #4A2C0A);
+  border: 2px solid rgba(184, 134, 11, 0.5);
+  border-radius: 16px;
+  padding: 32px;
+  width: 90%;
+  max-width: 440px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+  animation: modalSlideIn 0.3s ease-out;
+}
+
+@keyframes modalSlideIn {
+  from { transform: translateY(-30px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.settings-title {
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: var(--gold-primary);
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.settings-group {
+  margin-bottom: 16px;
+}
+
+.settings-label {
+  display: block;
+  font-size: 0.8rem;
+  color: #B8A080;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 6px;
+}
+
+.settings-input {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(184, 134, 11, 0.3);
+  background: rgba(0,0,0,0.3);
+  color: var(--text-cream);
+  font-size: 1rem;
+  font-family: var(--font-body);
+}
+
+.settings-input:focus {
+  outline: none;
+  border-color: var(--gold-primary);
+  box-shadow: 0 0 10px rgba(255,215,0,0.2);
+}
+
+.settings-input[type="range"] {
+  padding: 0;
+  height: 6px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255,255,255,0.1);
+  border-radius: 3px;
+  border: none;
+  cursor: pointer;
+}
+
+.settings-input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--gold-primary);
+  cursor: pointer;
+  box-shadow: 0 0 8px rgba(255,215,0,0.5);
+}
+
+.range-value {
+  display: inline-block;
+  margin-left: 10px;
+  color: var(--gold-primary);
+  font-weight: 700;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.settings-actions .btn { flex: 1; }
+
+/* ============================================================
+   Warning Banner
+   ============================================================ */
+.warning-banner {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(90deg, #FF4444, #C62828, #FF4444);
+  color: #FFF;
+  text-align: center;
+  padding: 10px;
+  font-weight: 900;
+  font-size: 1.1rem;
+  letter-spacing: 2px;
+  z-index: 200;
+  animation: warningSlideDown 0.4s ease-out;
+  animation: warningShake 0.3s ease-in-out infinite;
+}
+
+@keyframes warningSlideDown {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes warningShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+.warning-banner.active { display: block; }
+
+/* Screen border pulse for low HP */
+.screen-pulse {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  border: 0px solid transparent;
+  pointer-events: none;
+  z-index: 199;
+  transition: border-color 0.3s, border-width 0.3s;
+}
+
+.screen-pulse.danger {
+  border: 6px solid rgba(255, 68, 68, 0.6);
+  animation: borderPulse 1s ease-in-out infinite;
+}
+
+@keyframes borderPulse {
+  0%, 100% { border-color: rgba(255, 68, 68, 0.4); }
+  50% { border-color: rgba(255, 68, 68, 0.9); }
+}
+
+/* ============================================================
+   Floating HP Change Numbers
+   ============================================================ */
+.float-text {
+  position: fixed;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 1.2rem;
+  z-index: 300;
+  animation: floatUp 1.2s ease-out forwards;
+}
+
+.float-text.gain { color: var(--health-green); }
+.float-text.loss { color: var(--health-red); }
+
+@keyframes floatUp {
+  0% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-50px); }
+}
+
+/* ============================================================
+   Particle Effects
+   ============================================================ */
+.particle {
+  position: fixed;
+  pointer-events: none;
+  z-index: 300;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  animation: particleBurst 0.8s ease-out forwards;
+}
+
+@keyframes particleBurst {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0); }
+}
+
+/* ============================================================
+   Game Over / Victory Overlay
+   ============================================================ */
+.result-overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.85);
+  z-index: 250;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.result-overlay.active { display: flex; }
+
+.result-title {
+  font-size: 4rem;
+  font-weight: 900;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+}
+
+.result-victory .result-title {
+  background: linear-gradient(180deg, #FFF8DC, #FFD700, #B8860B);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 0 30px rgba(255,215,0,0.5));
+  animation: titleGlow 1s ease-in-out infinite;
+}
+
+.result-defeat .result-title {
+  color: #FF4444;
+  text-shadow: 0 0 20px rgba(255,68,68,0.5);
+  font-family: 'Georgia', serif;
+  /* cracked effect */
+  filter: drop-shadow(2px 2px 0 #8B0000) drop-shadow(-2px -2px 0 #8B0000);
+}
+
+.result-stats {
+  font-size: 1.2rem;
+  color: #B8A080;
+  text-align: center;
+  line-height: 2;
+}
+
+.result-stats span {
+  color: var(--gold-primary);
+  font-weight: 700;
+}
+
+/* Confetti */
+.confetti {
+  position: fixed;
+  pointer-events: none;
+  z-index: 300;
+  width: 10px;
+  height: 10px;
+  animation: confettiFall 3s ease-out forwards;
+}
+
+@keyframes confettiFall {
+  0% { opacity: 1; transform: translateY(-100vh) rotate(0deg); }
+  100% { opacity: 0; transform: translateY(100vh) rotate(720deg); }
+}
+
+/* ============================================================
+   Recording Indicator
+   ============================================================ */
+.record-indicator {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: #FF4444;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 20px;
+  background: rgba(255,0,0,0.1);
+  border: 1px solid rgba(255,0,0,0.3);
+}
+
+.record-indicator.active { display: flex; }
+
+.record-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #FF4444;
+  animation: recordBlink 1s ease-in-out infinite;
+}
+
+@keyframes recordBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+/* Team name input */
+.team-name-input {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(184, 134, 11, 0.3);
+  background: rgba(0,0,0,0.3);
+  color: var(--text-cream);
+  font-size: 0.85rem;
+  font-family: var(--font-body);
+  margin-bottom: 8px;
+}
+
+.team-name-input::placeholder { color: rgba(255,255,255,0.3); }
+.team-name-input:focus { outline: none; border-color: var(--gold-primary); }
+
+/* ============================================================
+   Path Minimap
+   ============================================================ */
+.minimap {
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 120px;
+  display: grid;
+  gap: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0,0,0,0.3);
+  padding: 4px;
+}
+
+.minimap-cell {
+  border-radius: 2px;
+  transition: background 0.3s;
+}
+
+/* ============================================================
+   Responsive Design
+   ============================================================ */
+@media (max-width: 900px) {
+  :root { --cell-size: 56px; }
+  .game-layout { flex-direction: column; align-items: center; }
+  .side-panel { max-width: 100%; width: 100%; flex-direction: row; flex-wrap: wrap; }
+  .side-panel > * { flex: 1; min-width: 200px; }
+  .game-title { font-size: 2rem; }
+  .status-bar { flex-wrap: wrap; gap: 10px; }
+}
+
+@media (max-width: 500px) {
+  :root { --cell-size: 42px; --gap-size: 3px; }
+  .game-title { font-size: 1.5rem; }
+  .dpad-btn { width: 40px; height: 40px; font-size: 1.1rem; }
+}
+
+/* ============================================================
+   Tooltip
+   ============================================================ */
+.cell-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.9);
+  color: var(--text-cream);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 10;
+}
+
+.cell:hover .cell-tooltip { opacity: 1; }
+
+/* Dust trail for movement */
+.dust-trail {
+  position: fixed;
+  pointer-events: none;
+  z-index: 290;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(139, 69, 19, 0.4);
+  animation: dustFade 0.6s ease-out forwards;
+}
+
+@keyframes dustFade {
+  0% { opacity: 0.8; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2.5); }
+}
+</style>
+</head>
+<body>
+
+<!-- Warning Banner -->
+<div class="warning-banner" id="warningBanner">⚠️ DANGER! HP CRITICAL!</div>
+
+<!-- Screen Border Pulse -->
+<div class="screen-pulse" id="screenPulse"></div>
+
+<!-- Game Container -->
+<div class="game-container" id="gameContainer">
+
+  <!-- Title -->
+  <h1 class="game-title">Gold Mine Escape</h1>
+  <p class="game-subtitle">Navigate the depths. Claim the gold. Survive.</p>
+
+  <!-- Status Bar -->
+  <div class="status-bar">
+    <div class="status-left">
+      <div class="stat-gold">💰 <span id="goldDisplay">0</span></div>
+      <div class="stat-label">Gold Collected</div>
+    </div>
+    <div class="status-center">
+      <div class="stat-hp-container">
+        <span style="font-size:1.2rem;">❤️</span>
+        <span class="stat-hp-text" id="hpText">50</span>
+        <span style="font-size:0.8rem;color:#9E8A7A;">/ <span id="hpMax">50</span></span>
+        <div class="hp-bar-outer">
+          <div class="hp-bar-inner" id="hpBar" style="width:100%"></div>
+        </div>
+      </div>
+      <div class="level-badge">LEVEL 1</div>
+    </div>
+    <div class="status-right">
+      <div class="stat-moves">👣 <span id="movesDisplay">0</span> moves</div>
+      <div class="stat-label">Position: (<span id="posDisplay">0,0</span>)</div>
+    </div>
+  </div>
+
+  <!-- Main Layout -->
+  <div class="game-layout">
+    <!-- Grid -->
+    <div class="grid-wrapper" id="gridWrapper">
+      <div class="grid-container" id="gridContainer"></div>
+    </div>
+
+    <!-- Side Panel -->
+    <div class="side-panel">
+      <!-- Log -->
+      <div class="panel-card">
+        <div class="panel-title">📜 Action Log</div>
+        <div class="action-log" id="actionLog">
+          <div class="log-entry log-move">[--:--] Game initialized. Use arrows or WASD to move.</div>
+        </div>
+      </div>
+
+      <!-- D-Pad Controls -->
+      <div class="panel-card">
+        <div class="panel-title">🎮 Controls</div>
+        <div class="controls-dpad">
+          <div></div>
+          <button class="dpad-btn" id="btnUp" title="Move Up (W/↑)">⬆️</button>
+          <div></div>
+          <button class="dpad-btn" id="btnLeft" title="Move Left (A/←)">⬅️</button>
+          <div class="dpad-center">·</div>
+          <button class="dpad-btn" id="btnRight" title="Move Right (D/→)">➡️</button>
+          <div></div>
+          <button class="dpad-btn" id="btnDown" title="Move Down (S/↓)">⬇️</button>
+          <div></div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="panel-card">
+        <div class="panel-title">⚡ Actions</div>
+        <div class="action-buttons">
+          <button class="btn btn-auto" id="btnAuto">🤖 Auto Play</button>
+          <button class="btn btn-reset" id="btnReset">🔄 Reset Game</button>
+          <button class="btn btn-settings" id="btnSettings">⚙️ Settings</button>
+        </div>
+      </div>
+
+      <!-- Recording -->
+      <div class="panel-card">
+        <div class="panel-title">📹 Recording</div>
+        <input type="text" class="team-name-input" id="teamNameInput" placeholder="Enter Team Name" maxlength="30">
+        <div class="record-indicator" id="recordIndicator">
+          <div class="record-dot"></div>
+          <span>RECORDING...</span>
+        </div>
+        <div class="action-buttons" style="margin-top:8px;">
+          <button class="btn btn-record" id="btnRecord" disabled>🔴 Start Record</button>
+          <button class="btn btn-export" id="btnExport" disabled>📥 Export Video</button>
+        </div>
+      </div>
+
+      <!-- Minimap -->
+      <div class="panel-card">
+        <div class="panel-title">🗺️ Path Preview</div>
+        <div class="minimap" id="minimap"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Overlay -->
+<div class="settings-overlay" id="settingsOverlay">
+  <div class="settings-panel">
+    <div class="settings-title">⚙️ Game Settings</div>
+    <div class="settings-group">
+      <label class="settings-label">Grid Size (N): <span class="range-value" id="sizeValue">8</span></label>
+      <input type="range" class="settings-input" id="gridSize" min="4" max="12" value="8" step="1">
+    </div>
+    <div class="settings-group">
+      <label class="settings-label">Initial HP: <span class="range-value" id="hpValue">50</span></label>
+      <input type="range" class="settings-input" id="initialHP" min="10" max="100" value="50" step="5">
+    </div>
+    <div class="settings-group">
+      <label class="settings-label">Animation Speed: <span class="range-value" id="speedValue">300ms</span></label>
+      <input type="range" class="settings-input" id="animSpeed" min="100" max="1000" value="300" step="50">
+    </div>
+    <div class="settings-actions">
+      <button class="btn btn-auto" id="btnApply">✅ Apply & Restart</button>
+      <button class="btn btn-reset" id="btnCancel">❌ Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Result Overlay -->
+<div class="result-overlay" id="resultOverlay">
+  <div class="result-title" id="resultTitle"></div>
+  <div class="result-stats" id="resultStats"></div>
+  <button class="btn btn-auto" id="btnPlayAgain" style="font-size:1.1rem;padding:14px 28px;">🔄 Play Again</button>
+</div>
+
+<!-- Recording Canvas (hidden) -->
+<canvas id="recordCanvas" style="display:none;"></canvas>
+
+<script>
+/* ============================================================
+   GOLD MINE ESCAPE — Core Game Engine
+   ============================================================ */
+
+// ─── DOM References ─────────────────────────────────────────
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+const dom = {
+  gridContainer: $('#gridContainer'),
+  actionLog: $('#actionLog'),
+  goldDisplay: $('#goldDisplay'),
+  hpText: $('#hpText'),
+  hpMax: $('#hpMax'),
+  hpBar: $('#hpBar'),
+  movesDisplay: $('#movesDisplay'),
+  posDisplay: $('#posDisplay'),
+  warningBanner: $('#warningBanner'),
+  screenPulse: $('#screenPulse'),
+  recordIndicator: $('#recordIndicator'),
+  minimap: $('#minimap'),
+  settingsOverlay: $('#settingsOverlay'),
+  resultOverlay: $('#resultOverlay'),
+  resultTitle: $('#resultTitle'),
+  resultStats: $('#resultStats'),
+  recordCanvas: $('#recordCanvas'),
+  teamNameInput: $('#teamNameInput'),
+  gridSize: $('#gridSize'),
+  initialHP: $('#initialHP'),
+  animSpeed: $('#animSpeed'),
+  sizeValue: $('#sizeValue'),
+  hpValue: $('#hpValue'),
+  speedValue: $('#speedValue'),
+  gridWrapper: $('#gridWrapper'),
+  btnAuto: $('#btnAuto'),
+  btnReset: $('#btnReset'),
+  btnSettings: $('#btnSettings'),
+  btnRecord: $('#btnRecord'),
+  btnExport: $('#btnExport'),
+  btnApply: $('#btnApply'),
+  btnCancel: $('#btnCancel'),
+  btnPlayAgain: $('#btnPlayAgain'),
+  btnUp: $('#btnUp'),
+  btnDown: $('#btnDown'),
+  btnLeft: $('#btnLeft'),
+  btnRight: $('#btnRight'),
+};
+
+// ─── Game State ─────────────────────────────────────────────
+const state = {
+  N: 8,
+  initialHP: 50,
+  animSpeed: 300,       // ms delay between auto-play steps
+  grid: [],              // 2D array of cell values
+  playerRow: 0,
+  playerCol: 0,
+  hp: 50,
+  goldCollected: 0,
+  moves: 0,
+  gameStatus: 'idle',    // 'idle' | 'playing' | 'won' | 'lost'
+  autoPlaying: false,
+  recordedFrames: [],    // canvas image data for recording
+  isRecording: false,
+  teamName: '',
+  pathPlan: [],          // planned path from A*
+  pathIndex: 0,
+};
+
+// ─── Utility Functions ──────────────────────────────────────
+function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
+
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+
+// ─── Logging ────────────────────────────────────────────────
+function addLog(message, cssClass = 'log-move') {
+  const entry = document.createElement('div');
+  entry.className = `log-entry ${cssClass}`;
+  const time = formatTime(Date.now() - logStartTime);
+  entry.textContent = `[${time}] ${message}`;
+  dom.actionLog.appendChild(entry);
+  dom.actionLog.scrollTop = dom.actionLog.scrollHeight;
+}
+
+let logStartTime = Date.now();
+
+// ─── Floating Text Effect ────────────────────────────────────
+function showFloatText(x, y, text, type) {
+  const el = document.createElement('div');
+  el.className = `float-text ${type}`;
+  el.textContent = text;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  document.body.appendChild(el);
+  el.addEventListener('animationend', () => el.remove());
+}
+
+// ─── Particle Burst Effect ──────────────────────────────────
+function spawnParticles(x, y, count, color) {
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.left = x + 'px';
+    p.style.top = y + 'px';
+    p.style.background = color;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = randInt(20, 50);
+    p.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
+    p.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
+    document.body.appendChild(p);
+    p.addEventListener('animationend', () => p.remove());
+  }
+}
+
+// ─── Dust Trail ─────────────────────────────────────────────
+function spawnDust(x, y) {
+  const d = document.createElement('div');
+  d.className = 'dust-trail';
+  d.style.left = x + 'px';
+  d.style.top = y + 'px';
+  document.body.appendChild(d);
+  d.addEventListener('animationend', () => d.remove());
+}
+
+// ─── Confetti ───────────────────────────────────────────────
+function spawnConfetti() {
+  const colors = ['#FFD700','#FF6B6B','#4CAF50','#00E5FF','#FF9800','#E040FB','#FFEB3B'];
+  for (let i = 0; i < 80; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + '%';
+    c.style.top = -(Math.random() * 40) + 'px';
+    c.style.background = colors[randInt(0, colors.length - 1)];
+    c.style.animationDelay = Math.random() * 1.5 + 's';
+    c.style.animationDuration = (2 + Math.random() * 3) + 's';
+    c.style.width = (6 + Math.random() * 12) + 'px';
+    c.style.height = (6 + Math.random() * 12) + 'px';
+    c.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
+    document.body.appendChild(c);
+    c.addEventListener('animationend', () => c.remove());
+  }
+}
+
+// ─── Grid Generation ────────────────────────────────────────
+function generateGrid(N) {
+  const grid = [];
+  const cellTypes = [];
+  // Decide distribution: ~35% gold, ~25% rock, ~40% empty
+  const totalCells = N * N;
+  const goldCount = Math.floor(totalCells * 0.30);
+  const rockCount = Math.floor(totalCells * 0.20);
+
+  for (let i = 0; i < goldCount; i++) cellTypes.push('gold');
+  for (let i = 0; i < rockCount; i++) cellTypes.push('rock');
+  while (cellTypes.length < totalCells - 2) cellTypes.push('empty'); // -2 for start and exit
+
+  // Shuffle
+  for (let i = cellTypes.length - 1; i > 0; i--) {
+    const j = randInt(0, i);
+    [cellTypes[i], cellTypes[j]] = [cellTypes[j], cellTypes[i]];
+  }
+
+  let idx = 0;
+  for (let r = 0; r < N; r++) {
+    grid[r] = [];
+    for (let c = 0; c < N; c++) {
+      // Start cell
+      if (r === 0 && c === 0) {
+        grid[r][c] = 0;
+        continue;
+      }
+      // Exit cell
+      if (r === N - 1 && c === N - 1) {
+        grid[r][c] = 0;
+        continue;
+      }
+      const type = cellTypes[idx++];
+      if (type === 'gold') {
+        grid[r][c] = randInt(1, 9);
+      } else if (type === 'rock') {
+        grid[r][c] = randInt(-9, -1);
+      } else {
+        grid[r][c] = 0;
+      }
+    }
+  }
+
+  // Ensure a viable path exists by clearing some cells if needed
+  ensureViablePath(grid, N);
+
+  return grid;
+}
+
+// Ensure at least one path exists from start to exit
+function ensureViablePath(grid, N) {
+  // BFS to check reachability, ignoring HP for now
+  // Clear rocks on a random valid path if no path exists
+  const queue = [{r:0, c:0}];
+  const visited = new Set();
+  visited.add('0,0');
+  const dirs = [[0,1],[1,0],[0,-1],[-1,0]];
+
+  while (queue.length > 0) {
+    const {r, c} = queue.shift();
+    if (r === N-1 && c === N-1) return; // Path exists
+
+    for (const [dr, dc] of dirs) {
+      const nr = r + dr;
+      const nc = c + dc;
+      const key = `${nr},${nc}`;
+      if (nr >= 0 && nr < N && nc >= 0 && nc < N &&
+          !visited.has(key)) { // all cells are passable (gold, empty, and rocks)
+        visited.add(key);
+        queue.push({r: nr, c: nc});
+      }
+    }
+  }
+
+  // No path found: clear a simple path (go right then down)
+  for (let c = 0; c < N; c++) {
+    if (grid[0][c] < 0) grid[0][c] = 0;
+  }
+  for (let r = 0; r < N; r++) {
+    if (grid[r][N-1] < 0) grid[r][N-1] = 0;
+  }
+}
+
+// ─── HP Cost Calculation ────────────────────────────────────
+function calculateHPCost(fromRow, toRow, cellValue) {
+  let cost = 0;
+  // Descending penalty: cost = destination row index (0-indexed)
+  // Example: row 0→1 costs 1 HP, row 3→4 costs 4 HP
+  if (toRow > fromRow) {
+    cost += toRow;
+  }
+  // Cell value
+  if (cellValue < 0) {
+    cost += Math.abs(cellValue); // obstacle cost
+  } else if (cellValue > 0) {
+    cost -= Math.floor(cellValue / 2); // gold heals (negative cost)
+  }
+  return cost;
+}
+
+// ─── Move Player ────────────────────────────────────────────
+function movePlayer(dr, dc) {
+  if (state.gameStatus !== 'playing' && state.gameStatus !== 'idle') return false;
+  if (state.autoPlaying) return false;
+
+  const newRow = state.playerRow + dr;
+  const newCol = state.playerCol + dc;
+
+  if (newRow < 0 || newRow >= state.N || newCol < 0 || newCol >= state.N) {
+    addLog(`Cannot move outside the grid!`, 'log-warning');
+    return false;
+  }
+
+  return executeMove(newRow, newCol);
+}
+
+// Core move execution
+function executeMove(newRow, newCol) {
+  const cellValue = state.grid[newRow][newCol];
+
+  // Start game on first move
+  if (state.gameStatus === 'idle') {
+    state.gameStatus = 'playing';
+  }
+
+  // Calculate HP change
+  const hpCost = calculateHPCost(state.playerRow, newRow, cellValue);
+  const oldHP = state.hp;
+  state.hp -= hpCost;
+
+  // Handle cell content
+  let logMsg = '';
+  let logClass = 'log-move';
+  const dirName = newRow > state.playerRow ? 'down' :
+                  newRow < state.playerRow ? 'up' :
+                  newCol > state.playerCol ? 'right' : 'left';
+
+  if (cellValue > 0) {
+    // Gold collected (HP heal already applied via hpCost in calculateHPCost)
+    const goldVal = cellValue;
+    state.goldCollected += goldVal;
+    logMsg = `Moved ${dirName} | 💰 +${goldVal} gold | HP ${oldHP} → ${state.hp}`;
+    logClass = 'log-gold';
+    // Particle effect will be handled in render
+  } else if (cellValue < 0) {
+    // Rock destroyed
+    const rockDmg = Math.abs(cellValue);
+    logMsg = `Moved ${dirName} | 🪨 Rock destroyed (-${rockDmg} HP) | HP ${oldHP} → ${state.hp}`;
+    logClass = 'log-rock';
+  } else {
+    if (newRow > state.playerRow) {
+      logMsg = `Moved ${dirName} | Descend penalty (-${state.playerRow} HP) | HP ${oldHP} → ${state.hp}`;
+    } else {
+      logMsg = `Moved ${dirName} | HP ${oldHP} → ${state.hp}`;
+    }
+  }
+
+  // Clear the cell
+  state.grid[newRow][newCol] = 0;
+
+  // Update position
+  const oldRow = state.playerRow;
+  const oldCol = state.playerCol;
+  state.playerRow = newRow;
+  state.playerCol = newCol;
+  state.moves++;
+
+  // Log
+  addLog(logMsg, logClass);
+
+  // Effects
+  const cellRect = getCellRect(newRow, newCol);
+  if (cellValue > 0) {
+    spawnParticles(cellRect.x + cellRect.width/2, cellRect.y + cellRect.height/2, 8, '#FFD700');
+    showFloatText(cellRect.x + cellRect.width/2, cellRect.y, `+${Math.floor(cellValue/2)} HP`, 'gain');
+  } else if (cellValue < 0) {
+    spawnParticles(cellRect.x + cellRect.width/2, cellRect.y + cellRect.height/2, 6, '#78909C');
+    showFloatText(cellRect.x + cellRect.width/2, cellRect.y, `-${Math.abs(cellValue)} HP`, 'loss');
+  } else if (newRow > oldRow) {
+    showFloatText(cellRect.x + cellRect.width/2, cellRect.y, `-${oldRow} HP`, 'loss');
+  }
+  if (cellValue > 0) {
+    spawnDust(cellRect.x + cellRect.width/2, cellRect.y + cellRect.height/2);
+  }
+
+  // Check win
+  if (state.playerRow === state.N - 1 && state.playerCol === state.N - 1) {
+    state.gameStatus = 'won';
+    addLog(`🎉 EXIT REACHED! Victory! Gold: $${state.goldCollected}`, 'log-success');
+    renderGrid();
+    updateStats();
+    showResult('victory');
+    if (state.isRecording) stopRecording();
+    return true;
+  }
+
+  // Check death
+  if (state.hp < 3) {
+    state.gameStatus = 'lost';
+    addLog(`💀 GAME OVER! HP dropped below 3!`, 'log-danger');
+    renderGrid();
+    updateStats();
+    showResult('defeat');
+    if (state.isRecording) stopRecording();
+    return true;
+  }
+
+  // Warning
+  if (state.hp < 10) {
+    addLog(`⚠️ WARNING: HP critically low! (${state.hp})`, 'log-warning');
+  }
+
+  renderGrid();
+  updateStats();
+  recordFrame();
+
+  return true;
+}
+
+// ─── Get Cell DOM Rect ──────────────────────────────────────
+function getCellRect(row, col) {
+  const cells = dom.gridContainer.children;
+  const index = row * state.N + col;
+  if (index < cells.length) {
+    return cells[index].getBoundingClientRect();
+  }
+  return { x: 0, y: 0, width: 0, height: 0 };
+}
+
+// ─── Render Grid ────────────────────────────────────────────
+function renderGrid() {
+  dom.gridContainer.innerHTML = '';
+  dom.gridContainer.style.gridTemplateColumns = `repeat(${state.N}, var(--cell-size))`;
+  dom.gridContainer.style.gridTemplateRows = `repeat(${state.N}, var(--cell-size))`;
+
+  const pathSet = new Set(state.pathPlan.map(p => `${p.r},${p.c}`));
+
+  for (let r = 0; r < state.N; r++) {
+    for (let c = 0; c < state.N; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+
+      const isPlayer = (r === state.playerRow && c === state.playerCol);
+      const isExit = (r === state.N - 1 && c === state.N - 1);
+      const isStart = (r === 0 && c === 0);
+      const cellValue = state.grid[r][c];
+      const onPath = pathSet.has(`${r},${c}`);
+
+      // Cell type class
+      if (isPlayer) {
+        cell.classList.add('cell-player');
+      } else if (isExit) {
+        cell.classList.add('cell-exit');
+      } else if (cellValue > 0) {
+        cell.classList.add('cell-gold');
+      } else if (cellValue < 0) {
+        cell.classList.add('cell-rock');
+      } else {
+        cell.classList.add('cell-empty');
+      }
+
+      if (onPath && !isPlayer) cell.classList.add('cell-path');
+      if (isStart) cell.classList.add('cell-start');
+
+      // Content
+      if (isExit) {
+        cell.textContent = '🚪';
+      } else if (cellValue > 0) {
+        cell.textContent = cellValue;
+      } else if (cellValue < 0) {
+        cell.textContent = cellValue;
+      } else if (isPlayer) {
+        cell.textContent = ''; // Pickaxe emoji is in ::after pseudo-element
+      }
+
+      // Tooltip
+      if (cellValue !== 0 && !isPlayer) {
+        const tooltip = document.createElement('span');
+        tooltip.className = 'cell-tooltip';
+        tooltip.textContent = cellValue > 0 ? `💰 Gold: ${cellValue}` : `🪨 Rock: ${Math.abs(cellValue)}`;
+        cell.appendChild(tooltip);
+      }
+
+      // Click handler
+      cell.addEventListener('click', () => {
+        if (state.autoPlaying) return;
+        const dr = r - state.playerRow;
+        const dc = c - state.playerCol;
+        if (Math.abs(dr) + Math.abs(dc) === 1) {
+          movePlayer(dr, dc);
+        }
+      });
+
+      dom.gridContainer.appendChild(cell);
+    }
+  }
+
+  updateMinimap(pathSet);
+}
+
+// ─── Update Minimap ─────────────────────────────────────────
+function updateMinimap(pathSet) {
+  dom.minimap.innerHTML = '';
+  dom.minimap.style.gridTemplateColumns = `repeat(${state.N}, 1fr)`;
+  dom.minimap.style.gridTemplateRows = `repeat(${state.N}, 1fr)`;
+
+  for (let r = 0; r < state.N; r++) {
+    for (let c = 0; c < state.N; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'minimap-cell';
+      const isPlayer = (r === state.playerRow && c === state.playerCol);
+      const isExit = (r === state.N - 1 && c === state.N - 1);
+      const val = state.grid[r][c];
+
+      if (isPlayer) {
+        cell.style.background = '#4CAF50';
+        cell.style.boxShadow = '0 0 4px #4CAF50';
+      } else if (isExit) {
+        cell.style.background = '#00E5FF';
+      } else if (pathSet.has(`${r},${c}`)) {
+        cell.style.background = 'rgba(255,215,0,0.5)';
+      } else if (val > 0) {
+        cell.style.background = 'rgba(255,215,0,0.3)';
+      } else if (val < 0) {
+        cell.style.background = 'rgba(120,144,156,0.3)';
+      } else {
+        cell.style.background = 'rgba(255,255,255,0.05)';
+      }
+
+      dom.minimap.appendChild(cell);
+    }
+  }
+}
+
+// ─── Update Stats ───────────────────────────────────────────
+function updateStats() {
+  dom.goldDisplay.textContent = state.goldCollected;
+  dom.hpText.textContent = state.hp;
+  dom.hpMax.textContent = state.initialHP;
+  dom.movesDisplay.textContent = state.moves;
+  dom.posDisplay.textContent = `${state.playerRow},${state.playerCol}`;
+
+  // HP Bar
+  const hpPercent = Math.max(0, (state.hp / state.initialHP) * 100);
+  dom.hpBar.style.width = hpPercent + '%';
+
+  if (state.hp < 10) {
+    dom.hpBar.classList.add('danger');
+    dom.hpBar.classList.remove('warning');
+    dom.hpText.style.color = '#FF4444';
+  } else if (state.hp < state.initialHP * 0.3) {
+    dom.hpBar.classList.add('warning');
+    dom.hpBar.classList.remove('danger');
+    dom.hpText.style.color = '#FFC107';
+  } else {
+    dom.hpBar.classList.remove('warning', 'danger');
+    dom.hpText.style.color = '#4CAF50';
+  }
+
+  // Warning banner
+  if (state.hp < 10 && state.gameStatus === 'playing') {
+    dom.warningBanner.classList.add('active');
+    dom.screenPulse.classList.add('danger');
+  } else {
+    dom.warningBanner.classList.remove('active');
+    dom.screenPulse.classList.remove('danger');
+  }
+
+  // Enable/disable record button
+  dom.btnRecord.disabled = (state.gameStatus !== 'playing' && state.gameStatus !== 'idle');
+}
+
+// ─── A* Pathfinding ─────────────────────────────────────────
+function findOptimalPath() {
+  const N = state.N;
+  const start = { r: state.playerRow, c: state.playerCol };
+  const goal = { r: N - 1, c: N - 1 };
+
+  // Priority queue (min-heap)
+  const openSet = [];
+  const gScore = {}; // cost from start
+  const fScore = {};
+  const cameFrom = {};
+  const closedSet = new Set();
+
+  const key = (r, c) => `${r},${c}`;
+  const heuristic = (r, c) => Math.abs(r - goal.r) + Math.abs(c - goal.c);
+
+  gScore[key(start.r, start.c)] = 0;
+  fScore[key(start.r, start.c)] = heuristic(start.r, start.c);
+  openSet.push({ r: start.r, c: start.c, f: fScore[key(start.r, start.c)] });
+
+  // Sort helper (simple insertion since queue is small for N <= 12)
+  function pushOpen(node) {
+    openSet.push(node);
+    openSet.sort((a, b) => a.f - b.f);
+  }
+
+  const dirs = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+  while (openSet.length > 0) {
+    const current = openSet.shift();
+    const ck = key(current.r, current.c);
+
+    if (current.r === goal.r && current.c === goal.c) {
+      // Reconstruct path
+      const path = [];
+      let node = ck;
+      while (node) {
+        const [pr, pc] = node.split(',').map(Number);
+        // Don't include start position in path
+        if (pr !== state.playerRow || pc !== state.playerCol) {
+          path.unshift({ r: pr, c: pc });
+        }
+        node = cameFrom[node];
+      }
+      return path;
+    }
+
+    if (closedSet.has(ck)) continue;
+    closedSet.add(ck);
+
+    for (const [dr, dc] of dirs) {
+      const nr = current.r + dr;
+      const nc = current.c + dc;
+      const nk = key(nr, nc);
+
+      if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+      if (closedSet.has(nk)) continue;
+
+      const cellValue = state.grid[nr][nc];
+      // Calculate HP cost for this step
+      let stepCost = 1; // base movement cost for A*
+
+      // Descending penalty increases path cost (use destination row as cost)
+      if (nr > current.r) {
+        stepCost += nr * 2; // weigh HP cost more heavily
+      }
+      // Rock cost
+      if (cellValue < 0) {
+        stepCost += Math.abs(cellValue) * 3;
+      }
+      // Gold benefit (negative cost — incentivize gold)
+      if (cellValue > 0) {
+        stepCost -= Math.floor(cellValue / 2);
+      }
+
+      stepCost = Math.max(1, stepCost);
+
+      const tentativeG = (gScore[ck] ?? Infinity) + stepCost;
+
+      if (tentativeG < (gScore[nk] ?? Infinity)) {
+        cameFrom[nk] = ck;
+        gScore[nk] = tentativeG;
+        fScore[nk] = tentativeG + heuristic(nr, nc);
+        pushOpen({ r: nr, c: nc, f: fScore[nk] });
+      }
+    }
+  }
+
+  return null; // No path
+}
+
+// ─── Check if path is viable (HP never < 3 at any step) ─────
+function isPathViable(path) {
+  let simHP = state.hp;
+  let simRow = state.playerRow;
+  const simGrid = state.grid.map(row => [...row]);
+
+  for (const step of path) {
+    const cellVal = simGrid[step.r][step.c];
+    const cost = calculateHPCost(simRow, step.r, cellVal);
+    simHP -= cost;
+    // Gold heal already included in calculateHPCost, so no extra heal here
+    if (simHP < 3) return false;
+    simGrid[step.r][step.c] = 0;
+    simRow = step.r;
+  }
+  return true;
+}
+
+// ─── Auto Play ──────────────────────────────────────────────
+async function autoPlay() {
+  if (state.autoPlaying) return;
+  if (state.gameStatus === 'won' || state.gameStatus === 'lost') return;
+
+  state.autoPlaying = true;
+  state.gameStatus = 'playing';
+  dom.btnAuto.disabled = true;
+  dom.btnReset.disabled = true;
+  updateDpadState(true);
+
+  const path = findOptimalPath();
+
+  if (!path) {
+    addLog('❌ No path found to exit!', 'log-danger');
+    state.autoPlaying = false;
+    dom.btnAuto.disabled = false;
+    dom.btnReset.disabled = false;
+    updateDpadState(false);
+    return;
+  }
+
+  if (!isPathViable(path)) {
+    addLog('⚠️ No SAFE path found — all paths lead to HP < 3!', 'log-warning');
+  }
+
+  // Store path plan for visualization
+  state.pathPlan = [state.playerRow, state.playerCol, ...path.map(p => [p.r, p.c])];
+  state.pathIndex = 0;
+  renderGrid();
+
+  addLog(`🤖 Auto-play started — path has ${path.length} steps`, 'log-move');
+
+  for (let i = 0; i < path.length; i++) {
+    if (!state.autoPlaying) break; // cancelled
+
+    const step = path[i];
+    state.pathPlan = path.slice(i).map(p => `${p.r},${p.c}`);
+    renderGrid();
+
+    await sleep(state.animSpeed);
+    executeMove(step.r, step.c);
+
+    if (state.gameStatus === 'won' || state.gameStatus === 'lost') break;
+  }
+
+  state.pathPlan = [];
+  state.autoPlaying = false;
+  dom.btnAuto.disabled = false;
+  dom.btnReset.disabled = false;
+  updateDpadState(false);
+  renderGrid();
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// ─── D-Pad State ────────────────────────────────────────────
+function updateDpadState(disabled) {
+  ['btnUp', 'btnDown', 'btnLeft', 'btnRight'].forEach(id => {
+    $('#' + id).disabled = disabled;
+  });
+}
+
+// ─── Show Result ────────────────────────────────────────────
+function showResult(type) {
+  dom.resultOverlay.classList.add('active');
+  if (type === 'victory') {
+    dom.resultOverlay.classList.add('result-victory');
+    dom.resultOverlay.classList.remove('result-defeat');
+    dom.resultTitle.textContent = '🏆 SUCCESS!';
+    dom.resultStats.innerHTML = `
+      💰 Gold Collected: <span>$${state.goldCollected}</span><br>
+      ❤️ Final HP: <span>${state.hp}</span><br>
+      👣 Moves: <span>${state.moves}</span><br>
+      📐 Grid: <span>${state.N}×${state.N}</span>
+    `;
+    spawnConfetti();
+  } else {
+    dom.resultOverlay.classList.add('result-defeat');
+    dom.resultOverlay.classList.remove('result-victory');
+    dom.resultTitle.textContent = '💀 GAME OVER';
+    dom.resultStats.innerHTML = `
+      💰 Gold Collected: <span>$${state.goldCollected}</span><br>
+      ❤️ Final HP: <span>${state.hp}</span><br>
+      👣 Moves: <span>${state.moves}</span><br>
+      📐 Grid: <span>${state.N}×${state.N}</span>
+    `;
+  }
+  dom.btnExport.disabled = false;
+  updateDpadState(true);
+}
+
+// ─── Reset Game ─────────────────────────────────────────────
+function resetGame() {
+  state.autoPlaying = false;
+  state.N = parseInt(dom.gridSize.value);
+  state.initialHP = parseInt(dom.initialHP.value);
+  state.animSpeed = parseInt(dom.animSpeed.value);
+  state.grid = generateGrid(state.N);
+  state.playerRow = 0;
+  state.playerCol = 0;
+  state.hp = state.initialHP;
+  state.goldCollected = 0;
+  state.moves = 0;
+  state.gameStatus = 'idle';
+  state.pathPlan = [];
+  state.pathIndex = 0;
+  state.recordedFrames = [];
+
+  dom.actionLog.innerHTML = '';
+  logStartTime = Date.now();
+  addLog('Game initialized. Use arrows or WASD to move.', 'log-move');
+
+  dom.resultOverlay.classList.remove('active', 'result-victory', 'result-defeat');
+  dom.warningBanner.classList.remove('active');
+  dom.screenPulse.classList.remove('danger');
+  dom.btnAuto.disabled = false;
+  dom.btnReset.disabled = false;
+  dom.btnExport.disabled = true;
+  dom.btnRecord.textContent = '🔴 Start Record';
+  state.isRecording = false;
+  dom.recordIndicator.classList.remove('active');
+  updateDpadState(false);
+
+  renderGrid();
+  updateStats();
+  updateSettingsDisplay();
+}
+
+// ─── Update Settings Display ────────────────────────────────
+function updateSettingsDisplay() {
+  dom.sizeValue.textContent = state.N;
+  dom.hpValue.textContent = state.initialHP;
+  dom.speedValue.textContent = state.animSpeed + 'ms';
+  dom.gridSize.value = state.N;
+  dom.initialHP.value = state.initialHP;
+  dom.animSpeed.value = state.animSpeed;
+}
+
+// ─── Recording Functions ────────────────────────────────────
+let mediaRecorder = null;
+let recordedChunks = [];
+let recordStream = null;
+
+function recordFrame() {
+  if (!state.isRecording) return;
+  // Capture grid as canvas frame
+  captureFrameToCanvas();
+}
+
+function captureFrameToCanvas() {
+  const canvas = dom.recordCanvas;
+  const gridWrapper = dom.gridWrapper;
+  const rect = gridWrapper.getBoundingClientRect();
+
+  // Set canvas size to match the full game view
+  const scale = 2; // 2x for quality
+  canvas.width = window.innerWidth * scale;
+  canvas.height = window.innerHeight * scale;
+
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // We'll use a simpler approach: store frame data as image
+  // For actual MediaRecorder, we use the canvas stream
+  if (recordStream && mediaRecorder && mediaRecorder.state === 'recording') {
+    // Canvas stream is already feeding MediaRecorder
+  }
+}
+
+async function startRecording() {
+  if (state.isRecording) return;
+
+  state.teamName = dom.teamNameInput.value.trim() || 'Team';
+
+  const canvas = dom.recordCanvas;
+  canvas.width = 1280;
+  canvas.height = 720;
+
+  try {
+    recordStream = canvas.captureStream(30); // 30 fps
+    mediaRecorder = new MediaRecorder(recordStream, { mimeType: 'video/webm;codecs=vp9' });
+
+    recordedChunks = [];
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0) recordedChunks.push(e.data);
+    };
+
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: 'video/webm' });
+      const outcome = state.gameStatus === 'won' ? 'success' : 'unsuccessful';
+      const filename = `${state.teamName}_${outcome}.webm`;
+      downloadBlob(blob, filename);
+      addLog(`📹 Video exported: ${filename}`, 'log-success');
+    };
+
+    mediaRecorder.start();
+    state.isRecording = true;
+    dom.recordIndicator.classList.add('active');
+    dom.btnRecord.textContent = '⏹️ Stop Record';
+    dom.btnExport.disabled = true;
+    addLog('📹 Recording started...', 'log-move');
+
+    // Start rendering frames to canvas
+    renderToRecordCanvas();
+  } catch (err) {
+    addLog(`❌ Recording failed: ${err.message}`, 'log-danger');
+    console.error('Recording error:', err);
+  }
+}
+
+function stopRecording() {
+  if (!state.isRecording) return;
+
+  state.isRecording = false;
+  dom.recordIndicator.classList.remove('active');
+  dom.btnRecord.textContent = '🔴 Start Record';
+  dom.btnExport.disabled = false;
+
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+    addLog('📹 Recording stopped.', 'log-move');
+  }
+
+  // Stop stream tracks
+  if (recordStream) {
+    recordStream.getTracks().forEach(t => t.stop());
+    recordStream = null;
+  }
+}
+
+function renderToRecordCanvas() {
+  if (!state.isRecording) return;
+
+  const canvas = dom.recordCanvas;
+  const ctx = canvas.getContext('2d');
+
+  // Background
+  ctx.fillStyle = '#1A0A00';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Draw title
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 36px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Gold Mine Escape', canvas.width / 2, 50);
+
+  // Draw team name
+  ctx.fillStyle = '#FFF8E1';
+  ctx.font = '20px "Segoe UI", sans-serif';
+  ctx.fillText(`Team: ${state.teamName}`, canvas.width / 2, 80);
+
+  // Draw status
+  ctx.fillStyle = '#B8A080';
+  ctx.font = '16px "Courier New", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`HP: ${state.hp}  |  Gold: $${state.goldCollected}  |  Moves: ${state.moves}`, 20, 120);
+
+  // Draw grid
+  const gridSize = state.N;
+  const cellSize = 60;
+  const gridWidth = gridSize * (cellSize + 4);
+  const gridX = (canvas.width - gridWidth) / 2;
+  const gridY = 160;
+
+  // Grid background
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(gridX - 10, gridY - 10, gridWidth + 20, gridWidth + 20);
+
+  // Cells
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
+      const x = gridX + c * (cellSize + 4);
+      const y = gridY + r * (cellSize + 4);
+      const val = state.grid[r][c];
+      const isPlayer = (r === state.playerRow && c === state.playerCol);
+      const isExit = (r === gridSize - 1 && c === gridSize - 1);
+
+      // Cell fill
+      if (isPlayer) {
+        ctx.fillStyle = '#4CAF50';
+        ctx.shadowColor = '#4CAF50';
+        ctx.shadowBlur = 15;
+      } else if (isExit) {
+        ctx.fillStyle = '#00E5FF';
+        ctx.shadowColor = '#00E5FF';
+        ctx.shadowBlur = 15;
+      } else if (val > 0) {
+        ctx.fillStyle = '#FFD700';
+      } else if (val < 0) {
+        ctx.fillStyle = '#78909C';
+      } else {
+        ctx.fillStyle = '#6B4226';
+      }
+      ctx.fillRect(x, y, cellSize, cellSize);
+      ctx.shadowBlur = 0;
+
+      // Text
+      if (val !== 0) {
+        ctx.fillStyle = val < 0 ? '#FF5252' : '#3E2723';
+        ctx.font = 'bold 20px "Courier New", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(Math.abs(val), x + cellSize / 2, y + cellSize / 2 + 7);
+      }
+    }
+  }
+
+  // Recording indicator
+  ctx.fillStyle = '#FF4444';
+  ctx.font = 'bold 18px "Segoe UI", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('● REC', canvas.width - 20, canvas.height - 20);
+
+  // Schedule next frame
+  if (state.isRecording) {
+    requestAnimationFrame(renderToRecordCanvas);
+  }
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ─── Toggle Recording ───────────────────────────────────────
+async function toggleRecording() {
+  if (state.isRecording) {
+    stopRecording();
+  } else {
+    await startRecording();
+  }
+}
+
+// ─── Export Video ───────────────────────────────────────────
+function exportVideo() {
+  if (recordedChunks.length === 0) {
+    addLog('⚠️ No recording data available. Record a game first!', 'log-warning');
+    return;
+  }
+  const outcome = state.gameStatus === 'won' ? 'success' : 'unsuccessful';
+  const teamName = state.teamName || 'Team';
+  const blob = new Blob(recordedChunks, { type: 'video/webm' });
+  downloadBlob(blob, `${teamName}_${outcome}.webm`);
+  addLog(`📥 Video exported: ${teamName}_${outcome}.webm`, 'log-success');
+}
+
+// ============================================================
+// EVENT HANDLERS
+// ============================================================
+
+// Keyboard Controls
+document.addEventListener('keydown', (e) => {
+  if (state.autoPlaying) return;
+  if (dom.settingsOverlay.classList.contains('active')) return;
+
+  const key = e.key.toLowerCase();
+  e.preventDefault();
+
+  switch (key) {
+    case 'arrowup': case 'w': movePlayer(-1, 0); break;
+    case 'arrowdown': case 's': movePlayer(1, 0); break;
+    case 'arrowleft': case 'a': movePlayer(0, -1); break;
+    case 'arrowright': case 'd': movePlayer(0, 1); break;
+  }
+});
+
+// D-Pad Buttons
+$('#btnUp').addEventListener('click', () => movePlayer(-1, 0));
+$('#btnDown').addEventListener('click', () => movePlayer(1, 0));
+$('#btnLeft').addEventListener('click', () => movePlayer(0, -1));
+$('#btnRight').addEventListener('click', () => movePlayer(0, 1));
+
+// Action Buttons
+$('#btnAuto').addEventListener('click', autoPlay);
+$('#btnReset').addEventListener('click', resetGame);
+$('#btnSettings').addEventListener('click', () => {
+  dom.settingsOverlay.classList.add('active');
+  updateSettingsDisplay();
+});
+$('#btnRecord').addEventListener('click', toggleRecording);
+$('#btnExport').addEventListener('click', exportVideo);
+
+// Settings Panel
+$('#btnApply').addEventListener('click', () => {
+  dom.settingsOverlay.classList.remove('active');
+  resetGame();
+});
+$('#btnCancel').addEventListener('click', () => {
+  dom.settingsOverlay.classList.remove('active');
+  updateSettingsDisplay();
+});
+
+// Settings sliders live update
+$('#gridSize').addEventListener('input', () => {
+  dom.sizeValue.textContent = $('#gridSize').value;
+});
+$('#initialHP').addEventListener('input', () => {
+  dom.hpValue.textContent = $('#initialHP').value;
+});
+$('#animSpeed').addEventListener('input', () => {
+  dom.speedValue.textContent = $('#animSpeed').value + 'ms';
+});
+
+// Play Again
+$('#btnPlayAgain').addEventListener('click', resetGame);
+
+// Close overlays with Escape
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    dom.settingsOverlay.classList.remove('active');
+  }
+});
+
+// ============================================================
+// INITIALIZATION
+// ============================================================
+function init() {
+  state.N = parseInt(dom.gridSize.value);
+  state.initialHP = parseInt(dom.initialHP.value);
+  state.animSpeed = parseInt(dom.animSpeed.value);
+  state.grid = generateGrid(state.N);
+  state.playerRow = 0;
+  state.playerCol = 0;
+  state.hp = state.initialHP;
+  state.goldCollected = 0;
+  state.moves = 0;
+  state.gameStatus = 'idle';
+
+  logStartTime = Date.now();
+  dom.actionLog.innerHTML = '';
+  addLog('🏔️ Welcome to Gold Mine Escape! Navigate to the exit 🚪', 'log-move');
+  addLog('Use Arrow Keys / WASD / D-Pad to move.', 'log-move');
+  addLog('Beware: descending costs HP, rocks damage you, gold heals!', 'log-warning');
+
+  renderGrid();
+  updateStats();
+  updateSettingsDisplay();
+}
+
+// Start the game
+init();
+
+console.log('⛏️  Gold Mine Escape — Ready!');
+console.log('Controls: Arrow Keys / WASD / Click adjacent cells');
+console.log('Rules: Reach bottom-right exit. Avoid death (HP < 3).');
+</script>
+</body>
+</html>
