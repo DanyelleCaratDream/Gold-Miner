@@ -273,6 +273,19 @@ body::before {
   box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), inset 0 -2px 4px rgba(255,255,255,0.05);
 }
 
+/* Visited cell — darkened, with lock icon */
+.cell-visited {
+  position: relative;
+  filter: brightness(0.35) saturate(0.2);
+  cursor: not-allowed !important;
+}
+.cell-visited::after {
+  content: '🔒';
+  position: absolute;
+  font-size: 1rem;
+  pointer-events: none;
+}
+
 .cell-gold {
   background: linear-gradient(135deg, #FFD700, #B8860B, #FFD700);
   border-color: rgba(255, 215, 0, 0.6);
@@ -1056,6 +1069,12 @@ body::before {
       <label class="settings-label">Animation Speed: <span class="range-value" id="speedValue">300ms</span></label>
       <input type="range" class="settings-input" id="animSpeed" min="100" max="1000" value="300" step="50">
     </div>
+    <div class="settings-group" style="display:flex;align-items:center;gap:10px;">
+      <input type="checkbox" id="hardModeToggle" checked style="width:18px;height:18px;cursor:pointer;">
+      <label for="hardModeToggle" style="color:#FF9800;font-weight:700;cursor:pointer;font-size:0.9rem;">
+        🔒 Hard Mode: visited cells become impassable
+      </label>
+    </div>
     <div class="settings-actions">
       <button class="btn btn-auto" id="btnApply">✅ Apply & Restart</button>
       <button class="btn btn-reset" id="btnCancel">❌ Cancel</button>
@@ -1120,6 +1139,7 @@ const dom = {
   btnDown: $('#btnDown'),
   btnLeft: $('#btnLeft'),
   btnRight: $('#btnRight'),
+  hardModeToggle: $('#hardModeToggle'),
 };
 
 // ─── Game State ─────────────────────────────────────────────
@@ -1140,6 +1160,8 @@ const state = {
   teamName: '',
   pathPlan: [],          // planned path from A*
   pathIndex: 0,
+  visited: new Set(),     // cells already stepped on (hard mode)
+  hardMode: true,         // visited cells become impassable
 };
 
 // ─── Utility Functions ──────────────────────────────────────
@@ -1325,6 +1347,20 @@ function calculateHPCost(fromRow, toRow, cellValue) {
 }
 
 // ─── Move Player ────────────────────────────────────────────
+// ─── Trapped Check (Hard Mode) ────────────────────────────
+function isPlayerTrapped() {
+  const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+  for (const [dr, dc] of dirs) {
+    const nr = state.playerRow + dr;
+    const nc = state.playerCol + dc;
+    if (nr < 0 || nr >= state.N || nc < 0 || nc >= state.N) continue;
+    const key = `${nr},${nc}`;
+    if (!state.visited.has(key)) return false; // found an unvisited neighbor
+  }
+  return true; // all neighbors visited or out of bounds
+}
+
+// ─── Move Player ────────────────────────────────────────────
 function movePlayer(dr, dc) {
   if (state.gameStatus !== 'playing' && state.gameStatus !== 'idle') return false;
   if (state.autoPlaying) return false;
@@ -1342,6 +1378,13 @@ function movePlayer(dr, dc) {
 
 // Core move execution
 function executeMove(newRow, newCol) {
+  // Hard mode: cannot step on visited cells
+  const targetKey = `${newRow},${newCol}`;
+  if (state.hardMode && state.visited.has(targetKey)) {
+    addLog('🔒 Cannot go back! This cell has already been stepped on.', 'log-warning');
+    return false;
+  }
+
   const cellValue = state.grid[newRow][newCol];
 
   // Start game on first move
@@ -1393,6 +1436,25 @@ function executeMove(newRow, newCol) {
 
   // Log
   addLog(logMsg, logClass);
+
+  // Mark cell as visited (hard mode)
+  if (state.hardMode) {
+    state.visited.add(targetKey);
+    addLog(`🔒 Cell (${newRow},${newCol}) is now blocked.`, 'log-move');
+  }
+
+  // Check if trapped (all 4 neighbors visited or out of bounds)
+  if (state.hardMode && state.gameStatus === 'playing') {
+    if (isPlayerTrapped()) {
+      state.gameStatus = 'lost';
+      addLog('💀 TRAPPED! No unvisited cells to move to!', 'log-danger');
+      renderGrid();
+      updateStats();
+      showResult('defeat');
+      if (state.isRecording) stopRecording();
+      return true;
+    }
+  }
 
   // Effects
   const cellRect = getCellRect(newRow, newCol);
@@ -1489,6 +1551,10 @@ function renderGrid() {
 
       if (onPath && !isPlayer) cell.classList.add('cell-path');
       if (isStart) cell.classList.add('cell-start');
+      // Hard mode: mark visited cells
+      if (state.hardMode && state.visited.has(`${r},${c}`) && !isPlayer) {
+        cell.classList.add('cell-visited');
+      }
 
       // Content
       if (isExit) {
@@ -1655,6 +1721,8 @@ function findOptimalPath() {
 
       if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
       if (closedSet.has(nk)) continue;
+      // Hard mode: visited cells are impassable
+      if (state.hardMode && state.visited.has(nk)) continue;
 
       const cellValue = state.grid[nr][nc];
       // Calculate HP cost for this step
@@ -1807,6 +1875,7 @@ function resetGame() {
   state.N = parseInt(dom.gridSize.value);
   state.initialHP = parseInt(dom.initialHP.value);
   state.animSpeed = parseInt(dom.animSpeed.value);
+  state.hardMode = dom.hardModeToggle.checked;
   state.grid = generateGrid(state.N);
   state.playerRow = 0;
   state.playerCol = 0;
@@ -1817,6 +1886,8 @@ function resetGame() {
   state.pathPlan = [];
   state.pathIndex = 0;
   state.recordedFrames = [];
+  state.visited = new Set();
+  if (state.hardMode) state.visited.add('0,0'); // start cell is visited
 
   dom.actionLog.innerHTML = '';
   logStartTime = Date.now();
@@ -1846,6 +1917,7 @@ function updateSettingsDisplay() {
   dom.gridSize.value = state.N;
   dom.initialHP.value = state.initialHP;
   dom.animSpeed.value = state.animSpeed;
+  dom.hardModeToggle.checked = state.hardMode;
 }
 
 // ─── Recording Functions ────────────────────────────────────
@@ -2135,6 +2207,7 @@ function init() {
   state.N = parseInt(dom.gridSize.value);
   state.initialHP = parseInt(dom.initialHP.value);
   state.animSpeed = parseInt(dom.animSpeed.value);
+  state.hardMode = dom.hardModeToggle.checked;
   state.grid = generateGrid(state.N);
   state.playerRow = 0;
   state.playerCol = 0;
@@ -2142,11 +2215,17 @@ function init() {
   state.goldCollected = 0;
   state.moves = 0;
   state.gameStatus = 'idle';
+  state.visited = new Set();
+  if (state.hardMode) state.visited.add('0,0'); // start cell is visited
 
   logStartTime = Date.now();
   dom.actionLog.innerHTML = '';
-  addLog('🏔️ Welcome to Gold Mine Escape! Navigate to the exit 🚪', 'log-move');
+  const modeTag = state.hardMode ? ' [HARD MODE: no backtracking!]' : '';
+  addLog('🏔️ Welcome to Gold Mine Escape!' + modeTag, 'log-move');
   addLog('Use Arrow Keys / WASD / D-Pad to move.', 'log-move');
+  if (state.hardMode) {
+    addLog('⚠️ Hard Mode ON: visited cells are BLOCKED — plan your route wisely!', 'log-warning');
+  }
   addLog('Beware: descending costs HP, rocks damage you, gold heals!', 'log-warning');
 
   renderGrid();

@@ -58,6 +58,8 @@ class GameState:
         self.auto_playing = False
         self.path_plan = []
         self.team_name = 'Team'
+        self.visited = set()     # cells already stepped on
+        self.hard_mode = True    # visited cells become impassable
 
     def reset(self):
         self.grid = generate_grid(self.N)
@@ -69,6 +71,9 @@ class GameState:
         self.game_status = 'idle'
         self.auto_playing = False
         self.path_plan = []
+        self.visited = set()
+        if self.hard_mode:
+            self.visited.add((0, 0))  # start cell is visited
 
 
 # ============================================================
@@ -201,6 +206,9 @@ def find_optimal_path(state):
             if nr < 0 or nr >= N or nc < 0 or nc >= N:
                 continue
             if nk in closed:
+                continue
+            # Hard mode: visited cells are impassable
+            if state.hard_mode and (nr, nc) in state.visited:
                 continue
 
             cell_val = state.grid[nr][nc]
@@ -548,6 +556,24 @@ class GoldMineApp:
                         text='🚪', font=('Segoe UI', 9), anchor=tk.NW
                     )
 
+                # 已走过标记（hard mode）
+                if (s.hard_mode and (r, c) in s.visited
+                        and not is_player):
+                    # 半透明暗色覆盖
+                    self.grid_canvas.create_rectangle(
+                        x, y, x + cs, y + cs,
+                        fill='', outline='', stipple='gray25'
+                    )
+                    # 覆盖层
+                    self.grid_canvas.create_rectangle(
+                        x, y, x + cs, y + cs,
+                        fill='#000000', outline='', stipple='gray50'
+                    )
+                    self.grid_canvas.create_text(
+                        x + cs / 2, y + cs / 2,
+                        text='🔒', font=('Segoe UI', 11)
+                    )
+
     def _on_canvas_click(self, event):
         if self.state.auto_playing:
             return
@@ -592,6 +618,17 @@ class GoldMineApp:
 
     # ─── 移动逻辑 ─────────────────────────────────────────
 
+    def _is_player_trapped(self):
+        """Hard mode: check if all 4 neighbors are visited or out of bounds"""
+        s = self.state
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            nr, nc = s.player_row + dr, s.player_col + dc
+            if nr < 0 or nr >= s.N or nc < 0 or nc >= s.N:
+                continue
+            if (nr, nc) not in s.visited:
+                return False  # found an unvisited neighbor
+        return True  # all neighbors visited or out of bounds
+
     def _move(self, dr, dc):
         s = self.state
         if s.auto_playing:
@@ -608,6 +645,12 @@ class GoldMineApp:
 
     def _execute_move(self, nr, nc):
         s = self.state
+
+        # Hard mode: cannot step on visited cells
+        if s.hard_mode and (nr, nc) in s.visited:
+            self._log('🔒 Cannot go back! This cell has already been stepped on.', 'warn')
+            return False
+
         cell_val = s.grid[nr][nc]
 
         if s.game_status == 'idle':
@@ -647,6 +690,21 @@ class GoldMineApp:
         s.player_row = nr
         s.player_col = nc
         s.moves += 1
+
+        # 标记为已走过（hard mode）
+        if s.hard_mode:
+            s.visited.add((nr, nc))
+            self._log(f'🔒 Cell ({nr},{nc}) is now blocked.', 'move')
+
+        # 困死判定（hard mode）
+        if s.hard_mode and s.game_status == 'playing':
+            if self._is_player_trapped():
+                s.game_status = 'lost'
+                self._log('💀 TRAPPED! No unvisited cells to move to!', 'bad')
+                self._render_grid()
+                self._update_stats()
+                self._show_result('lost')
+                return True
 
         # 胜利判定
         if s.player_row == s.N - 1 and s.player_col == s.N - 1:
@@ -759,8 +817,11 @@ class GoldMineApp:
         self.log_text.delete('1.0', tk.END)
         self.log_text.configure(state=tk.DISABLED)
 
-        self._log('🏔️ Welcome to Gold Mine Escape!', 'move')
+        mode_tag = ' [HARD MODE: no backtracking!]' if s.hard_mode else ''
+        self._log('🏔️ Welcome to Gold Mine Escape!' + mode_tag, 'move')
         self._log('Use Arrow Keys / WASD / D-Pad / Click cells.', 'move')
+        if s.hard_mode:
+            self._log('⚠️ Hard Mode ON: visited cells are BLOCKED — plan wisely!', 'warn')
         self._log('Beware: descending costs HP, rocks damage, gold heals!', 'warn')
 
         self.auto_btn.configure(state=tk.NORMAL, text='🤖 Auto Play')
@@ -813,7 +874,19 @@ class GoldMineApp:
                              variable=spd_var, bg=COLORS['panel_bg'],
                              fg='white', highlightbackground=COLORS['panel_bg'],
                              length=300, resolution=50)
-        spd_scale.pack(fill=tk.X, pady=(0, 20))
+        spd_scale.pack(fill=tk.X, pady=(0, 8))
+
+        # Hard mode checkbox
+        hard_var = tk.BooleanVar(value=self.state.hard_mode)
+        hard_cb = tk.Checkbutton(
+            frame, text='🔒 Hard Mode: visited cells become impassable',
+            variable=hard_var, bg=COLORS['panel_bg'],
+            fg=COLORS['warning_orange'], font=('Segoe UI', 9, 'bold'),
+            selectcolor=COLORS['cave_deep'],
+            activebackground=COLORS['panel_bg'],
+            activeforeground=COLORS['warning_orange']
+        )
+        hard_cb.pack(anchor=tk.W, pady=(0, 16))
 
         # 按钮
         btn_frame = tk.Frame(frame, bg=COLORS['panel_bg'])
@@ -821,7 +894,8 @@ class GoldMineApp:
 
         tk.Button(btn_frame, text='✅ Apply & Restart',
                   command=lambda: self._apply_settings(
-                      dialog, size_var.get(), hp_var.get(), spd_var.get()),
+                      dialog, size_var.get(), hp_var.get(),
+                      spd_var.get(), hard_var.get()),
                   bg=COLORS['gold_primary'], fg=COLORS['cave_deep'],
                   font=('Segoe UI', 10, 'bold'), padx=16, pady=4,
                   activebackground=COLORS['gold_light']).pack(side=tk.LEFT, padx=6)
@@ -837,10 +911,11 @@ class GoldMineApp:
         y = self.root.winfo_y() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f'+{x}+{y}')
 
-    def _apply_settings(self, dialog, new_n, new_hp, new_speed):
+    def _apply_settings(self, dialog, new_n, new_hp, new_speed, new_hard):
         self.state.N = new_n
         self.state.initial_hp = new_hp
         self.state.anim_speed = new_speed
+        self.state.hard_mode = new_hard
         dialog.destroy()
         self._new_game()
         # 动态调整格子大小
