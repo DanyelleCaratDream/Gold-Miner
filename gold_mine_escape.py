@@ -160,113 +160,156 @@ def calculate_hp_cost(from_row, to_row, cell_value):
 # ============================================================
 import time as _time
 
+AUTO_SEARCH_SECONDS = 5.0
 
-def find_optimal_path(state, time_limit=3.0):
-    """DFS 自回避路径搜索，返回 (best_path, best_gold, best_final_hp) 或 (None, 0, 0)
-    
-    约束：全程 HP ≥ 3；不回头（不进入 state.visited + 不重复访问）
-    目标：最大化收集黄金总价值
-    
-    优化：
-    - 时间超时保护（默认 3s），超时返回当前找到的最优路径
-    - 剩余路径 HP 下界剪枝：若走完剩余最短路径 HP 必然 < 3 → 放弃
-    - 上界剪枝：当前黄金 + 剩余黄金总和 ≤ best → 放弃
-    - 邻接格启发式排序：优先走黄金格、远离安全线的格子
+
+def _build_gold_tables(gold_values):
+    """把每个 16 格分块的所有子集黄金和预计算成表，便于 O(1) 求可达黄金。"""
+    n_chunks = (len(gold_values) + 15) // 16
+    tables = []
+    for ch in range(n_chunks):
+        base = ch * 16
+        vals = [gold_values[base + k] if base + k < len(gold_values) else 0
+                for k in range(16)]
+        tab = [0] * (1 << 16)
+        for s in range(1, 1 << 16):
+            lb = s & -s
+            tab[s] = tab[s ^ lb] + vals[lb.bit_length() - 1]
+        tables.append(tab)
+    return tables
+
+
+def find_optimal_path(state, time_limit=AUTO_SEARCH_SECONDS):
+    """搜索"全程 HP ≥ 3 且不回头"前提下黄金最多的路径。
+
+    返回 (path, gold, final_hp, proven)：
+    - path 为 [(r, c), ...]，无可行解时为 None
+    - proven=True 表示搜索已穷尽，结果一定是全局最优；
+      proven=False 表示达到时间上限，返回的是目前找到的最好路径（近似）。
+
+    剪枝（均为可采纳上界，不会误删最优解）：
+    - 终点可达性剪枝：若从当前格已无法（在不回头的约束下）走到终点，直接放弃。
+    - 可达黄金剪枝：当前黄金 + 未访问区域里实际可达的黄金 ≤ 已知最优 → 放弃。
+    - HP 剪枝：走完一步后 HP < 3 → 放弃该分支。
     """
     N = state.N
     grid = state.grid
-    start_r, start_c = state.player_row, state.player_col
+    M = N * N
     goal_r, goal_c = N - 1, N - 1
-    initial_hp = state.hp
+    goal_idx = goal_r * N + goal_c
+    start_idx = state.player_row * N + state.player_col
     hard_mode = state.hard_mode
 
-    # 剩余黄金总价值（用于上界剪枝）
-    remaining_gold_total = 0
+    gold_values = [max(0, grid[r][c]) for r in range(N) for c in range(N)]
+    gold_tables = _build_gold_tables(gold_values)
+
+    # 每个格子的四邻接位掩码
+    adj = [0] * M
     for r in range(N):
         for c in range(N):
-            val = grid[r][c]
-            if val > 0 and (r, c) not in state.visited:
-                remaining_gold_total += val
+            i = r * N + c
+            mask = 0
+            if r > 0:
+                mask |= 1 << (i - N)
+            if r + 1 < N:
+                mask |= 1 << (i + N)
+            if c > 0:
+                mask |= 1 << (i - 1)
+            if c + 1 < N:
+                mask |= 1 << (i + 1)
+            adj[i] = mask
 
-    best = {'gold': -1, 'path': None, 'hp': 0, 'found_any_safe': False}
-    dirs = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+    # Hard Mode 下已走过的格子不可再进入
+    base_blocked = 0
+    if hard_mode:
+        for (r, c) in state.visited:
+            base_blocked |= 1 << (r * N + c)
 
-    start_time = _time.time()
+    def gold_sum(mask):
+        total = 0
+        for ch, tab in enumerate(gold_tables):
+            total += tab[(mask >> (ch * 16)) & 0xFFFF]
+        return total
 
-    def dfs(r, c, visited, hp, gold_collected, path):
-        # 超时保护
-        if _time.time() - start_time > time_limit:
-            return
+    def reach_mask(cur, blocked):
+        """当前格出发、穿过未封锁格子能到达的区域（位掩码）。"""
+        frontier = adj[cur] & ~blocked
+        reached = 0
+        while frontier:
+            reached |= frontier
+            nxt = 0
+            f = frontier
+            while f:
+                lb = f & -f
+                nxt |= adj[lb.bit_length() - 1]
+                f ^= lb
+            frontier = nxt & ~blocked & ~reached
+        return reached
 
-        # 上界剪枝：当前黄金 + 剩余黄金总和 ≤ best → 放弃
-        if best['path'] is not None and gold_collected + remaining_gold_total <= best['gold']:
-            return
+    best = {'gold': -1, 'path': None, 'hp': 0}
+    timed_out = False
+    start_time = _time.perf_counter()
 
-        if r == goal_r and c == goal_c:
-            best['found_any_safe'] = True
-            if gold_collected > best['gold']:
-                best['gold'] = gold_collected
-                best['path'] = list(path)
-                best['hp'] = hp
-            return
+    if start_idx == goal_idx:
+        return [], 0, state.hp, True
 
-        # 启发式排序邻接格：优先走黄金格（高收益），其次近终点（短路径）
-        candidates = []
-        for dr, dc in dirs:
-            nr, nc = r + dr, c + dc
-            if not (0 <= nr < N and 0 <= nc < N):
-                continue
-            if (nr, nc) in visited:
-                continue
-            if hard_mode and (nr, nc) in state.visited:
-                continue
-            cell_val = grid[nr][nc]
-            cost = calculate_hp_cost(r, nr, cell_val)
-            new_hp = hp - cost
-            if new_hp < 3:
-                continue
-
-            # 评估：黄金收益 - HP 成本 + 接近终点程度
-            score = 0
-            if cell_val > 0:
-                score += cell_val * 5          # 优先黄金
-            elif cell_val < 0:
-                score -= abs(cell_val)         # 避开障碍
-            score -= new_hp * 0.01              # HP 越多越好（轻微）
-            score -= (abs(goal_r - nr) + abs(goal_c - nc)) * 0.1  # 接近终点
-
-            candidates.append((score, nr, nc, cell_val, new_hp))
-
-        # 按 score 降序，高收益优先探索
-        candidates.sort(key=lambda x: x[0], reverse=True)
-
-        for _score, nr, nc, cell_val, new_hp in candidates:
-            new_gold = gold_collected + (cell_val if cell_val > 0 else 0)
-
-            visited.add((nr, nc))
-            path.append((nr, nc))
-
-            dfs(nr, nc, visited, new_hp, new_gold, path)
-
-            path.pop()
-            visited.remove((nr, nc))
-
-            # 超时检查（提前退出）
-            if _time.time() - start_time > time_limit:
+    if start_idx != goal_idx:
+        def dfs(cur, visited_mask, hp, gold, path):
+            nonlocal timed_out
+            if _time.perf_counter() - start_time > time_limit:
+                timed_out = True
                 return
 
-    visited_init = {(start_r, start_c)}
-    path_init = []
-    dfs(start_r, start_c, visited_init, initial_hp, 0, path_init)
+            if cur == goal_idx:
+                if gold > best['gold']:
+                    best['gold'] = gold
+                    best['path'] = list(path)
+                    best['hp'] = hp
+                return
+
+            blocked = visited_mask | base_blocked
+            reached = reach_mask(cur, blocked)
+            # 终点或未来黄金都已不可达 → 这条分支没用
+            if not ((reached >> goal_idx) & 1):
+                return
+            if best['path'] is not None and gold + gold_sum(reached) <= best['gold']:
+                return
+
+            r, c = divmod(cur, N)
+            candidates = []
+            nb = adj[cur] & ~blocked
+            while nb:
+                lb = nb & -nb
+                j = lb.bit_length() - 1
+                nb ^= lb
+                nr, nc = divmod(j, N)
+                cell_val = grid[nr][nc]
+                new_hp = hp - calculate_hp_cost(r, nr, cell_val)
+                if new_hp < 3:
+                    continue
+                score = (cell_val * 5 if cell_val > 0 else -abs(cell_val))
+                score -= (abs(goal_r - nr) + abs(goal_c - nc)) * 0.1
+                candidates.append((score, j, nr, nc, cell_val, new_hp))
+
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            for _score, j, nr, nc, cell_val, new_hp in candidates:
+                path.append((nr, nc))
+                dfs(j, visited_mask | (1 << j), new_hp,
+                    gold + (cell_val if cell_val > 0 else 0), path)
+                path.pop()
+                if timed_out:
+                    return
+
+        dfs(start_idx, 1 << start_idx, state.hp, 0, [])
 
     if best['path'] is None:
-        return None, 0, 0
-    return best['path'], best['gold'], best['hp']
+        return None, 0, 0, not timed_out
+    return best['path'], best['gold'], best['hp'], not timed_out
 
 
 def find_safe_path(state):
     """在所有安全路径中找一条（HP ≥ 3 全程），按黄金最大优先。返回 [(r,c), ...] 或 None"""
-    path, _gold, _hp = find_optimal_path(state)
+    path, _gold, _hp, _proven = find_optimal_path(state)
     return path
 
 
@@ -733,6 +776,15 @@ class GoldMineApp:
             s.visited.add((nr, nc))
             self._log(f'🔒 Cell ({nr},{nc}) is now blocked.', 'move')
 
+        # 胜利判定（必须先于困死判定：到达出口即使无路可走也算成功）
+        if s.player_row == s.N - 1 and s.player_col == s.N - 1:
+            s.game_status = 'won'
+            self._log(f'🎉 EXIT REACHED! Gold: ${s.gold_collected}, HP: {s.hp}, Moves: {s.moves}', 'good')
+            self._render_grid()
+            self._update_stats()
+            self._show_result('won')
+            return
+
         # 困死判定（hard mode）
         if s.hard_mode and s.game_status == 'playing':
             if self._is_player_trapped():
@@ -742,15 +794,6 @@ class GoldMineApp:
                 self._update_stats()
                 self._show_result('lost')
                 return True
-
-        # 胜利判定
-        if s.player_row == s.N - 1 and s.player_col == s.N - 1:
-            s.game_status = 'won'
-            self._log(f'🎉 EXIT REACHED! Gold: ${s.gold_collected}, HP: {s.hp}, Moves: {s.moves}', 'good')
-            self._render_grid()
-            self._update_stats()
-            self._show_result('won')
-            return
 
         # 死亡判定
         if s.hp < 3:
@@ -776,7 +819,7 @@ class GoldMineApp:
         if s.game_status in ('won', 'lost'):
             return
 
-        path, opt_gold, opt_hp = find_optimal_path(s)
+        path, opt_gold, opt_hp, proven = find_optimal_path(s)
         if not path:
             self._log('❌ 找不到安全路径（HP 全程 ≥ 3）！', 'bad')
             return
@@ -787,7 +830,8 @@ class GoldMineApp:
         self.auto_btn.configure(state=tk.DISABLED, text='🤖 Running...')
         self.reset_btn.configure(state=tk.DISABLED)
 
-        self._log(f'🤖 最优路径（DFS）— {len(path)} 步 | 预期黄金: {opt_gold} | 剩余HP: {opt_hp}', 'move')
+        tag = '最优' if proven else '近似最优'
+        self._log(f'🤖 {tag}路径 — {len(path)} 步 | 预期黄金: {opt_gold} | 剩余HP: {opt_hp}', 'move')
         self._auto_step(path, 0)
 
     def _auto_step(self, path, idx):

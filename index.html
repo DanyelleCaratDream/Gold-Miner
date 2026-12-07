@@ -1099,6 +1099,17 @@ function executeMove(newRow, newCol) {
     addLog(`Cell (${newRow},${newCol}) is now sealed.`, 'log-move');
   }
 
+  // Check win first: reaching the exit is success even if no unvisited cell remains
+  if (state.playerRow === state.N - 1 && state.playerCol === state.N - 1) {
+    state.gameStatus = 'won';
+    addLog(`EXIT REACHED — shaft cleared. Gold: $${state.goldCollected}`, 'log-success');
+    renderGrid();
+    updateStats();
+    showResult('victory');
+    if (state.isRecording) stopRecording();
+    return true;
+  }
+
   // Check if trapped (all 4 neighbors visited or out of bounds)
   if (state.hardMode && state.gameStatus === 'playing') {
     if (isPlayerTrapped()) {
@@ -1125,17 +1136,6 @@ function executeMove(newRow, newCol) {
   }
   if (cellValue > 0) {
     spawnDust(cellRect.x + cellRect.width/2, cellRect.y + cellRect.height/2);
-  }
-
-  // Check win
-  if (state.playerRow === state.N - 1 && state.playerCol === state.N - 1) {
-    state.gameStatus = 'won';
-    addLog(`EXIT REACHED — shaft cleared. Gold: $${state.goldCollected}`, 'log-success');
-    renderGrid();
-    updateStats();
-    showResult('victory');
-    if (state.isRecording) stopRecording();
-    return true;
   }
 
   // Check death
@@ -1358,91 +1358,141 @@ function updateStats() {
   dom.btnRecord.disabled = (state.gameStatus !== 'playing' && state.gameStatus !== 'idle');
 }
 
-// ─── DFS 回溯搜索：保障 HP ≥ 3 前提下最大化收集黄金总价值 ───
-function findOptimalPath(timeLimitMs = 3000) {
+// ─── DFS 回溯搜索 + 可达性剪枝 ──────────────────────────────
+// 约束：全程 HP ≥ 3；hard mode 下不回头；终点必须可达。
+// 目标：最大化收集的黄金总价值。
+// 剪枝均为可采纳上界，不会误删最优解：
+//  - 终点可达性：当前格已无法走到终点 → 放弃
+//  - 可达黄金上界：当前黄金 + 未访问可达区域的黄金 ≤ 已知最优 → 放弃
+//  - HP：走完一步后 < 3 → 放弃
+const AUTO_SEARCH_MS = 5000;
+
+function findOptimalPath(timeLimitMs = AUTO_SEARCH_MS) {
   const N = state.N;
   const grid = state.grid;
+  const M = N * N;
   const goalR = N - 1, goalC = N - 1;
-  const startR = state.playerRow, startC = state.playerCol;
-  const initialHP = state.hp;
+  const goalIdx = goalR * N + goalC;
+  const startIdx = state.playerRow * N + state.playerCol;
   const hardMode = state.hardMode;
 
-  // 剩余黄金总价值（用于上界剪枝）
-  let remainingGoldTotal = 0;
+  const gold = new Int16Array(M);
   for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      if (grid[r][c] > 0 && !(hardMode && state.visited.has(`${r},${c}`))) {
-        remainingGoldTotal += grid[r][c];
-      }
+    for (let c = 0; c < N; c++) gold[r * N + c] = Math.max(0, grid[r][c]);
+  }
+
+  // hard mode: cells stepped on before planning cannot be re-entered
+  const preBlocked = new Uint8Array(M);
+  if (hardMode) {
+    for (const key of state.visited) {
+      const comma = key.indexOf(',');
+      const r = +key.slice(0, comma);
+      const c = +key.slice(comma + 1);
+      preBlocked[r * N + c] = 1;
     }
   }
 
+  const onPath = new Uint8Array(M);      // cells in the current DFS path
+  const reachStamp = new Int32Array(M);  // flood-fill visited stamps
+  const queue = new Int32Array(M);
+  let stamp = 0;
+  let qHead = 0, qTail = 0;
+
   const best = { gold: -1, path: null, hp: 0 };
-  const dirs = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-  const startTime = Date.now();
+  let timedOut = false;
+  const startTime = performance.now();
 
-  function dfs(r, c, visited, hp, goldCollected, path) {
-    // 超时保护
-    if (Date.now() - startTime > timeLimitMs) return;
+  function enqueue(j, s) {
+    if (reachStamp[j] === s) return;
+    if (onPath[j] || preBlocked[j]) return;
+    reachStamp[j] = s;
+    queue[qTail++] = j;
+  }
 
-    // 上界剪枝
-    if (best.path !== null && goldCollected + remainingGoldTotal <= best.gold) return;
+  // Flood fill from `cur` through open cells: reachable gold + goal reachability.
+  function reachInfo(cur) {
+    stamp++;
+    const s = stamp;
+    qHead = 0;
+    qTail = 0;
+    let sum = 0;
+    let goalReachable = false;
+    const r = (cur / N) | 0, c = cur % N;
 
-    if (r === goalR && c === goalC) {
+    if (r > 0) enqueue(cur - N, s);
+    if (r + 1 < N) enqueue(cur + N, s);
+    if (c > 0) enqueue(cur - 1, s);
+    if (c + 1 < N) enqueue(cur + 1, s);
+
+    while (qHead < qTail) {
+      const i = queue[qHead++];
+      const gv = gold[i];
+      if (gv > 0) sum += gv;
+      if (i === goalIdx) goalReachable = true;
+      const ri = (i / N) | 0, ci = i % N;
+      if (ri > 0) enqueue(i - N, s);
+      if (ri + 1 < N) enqueue(i + N, s);
+      if (ci > 0) enqueue(i - 1, s);
+      if (ci + 1 < N) enqueue(i + 1, s);
+    }
+    return { sum, goalReachable };
+  }
+
+  function dfs(cur, hp, goldCollected, path) {
+    if (performance.now() - startTime > timeLimitMs) { timedOut = true; return; }
+
+    if (cur === goalIdx) {
       if (goldCollected > best.gold) {
         best.gold = goldCollected;
-        best.path = path.slice(); // copy
+        best.path = path.slice();
         best.hp = hp;
       }
       return;
     }
 
-    // 启发式排序邻接格
+    const info = reachInfo(cur);
+    if (!info.goalReachable) return;
+    if (best.path !== null && goldCollected + info.sum <= best.gold) return;
+
+    const r = (cur / N) | 0, c = cur % N;
+    const dirs = [[-1, 0], [0, -1], [0, 1], [1, 0]];
     const candidates = [];
     for (const [dr, dc] of dirs) {
       const nr = r + dr, nc = c + dc;
       if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
-      const key = `${nr},${nc}`;
-      if (visited.has(key)) continue;
-      if (hardMode && state.visited.has(key)) continue;
-
+      const j = nr * N + nc;
+      if (onPath[j] || preBlocked[j]) continue;
       const cellVal = grid[nr][nc];
-      const cost = calculateHPCost(r, nr, cellVal);
-      const newHP = hp - cost;
+      const newHP = hp - calculateHPCost(r, nr, cellVal);
       if (newHP < 3) continue;
-
-      let score = 0;
-      if (cellVal > 0) score += cellVal * 5;
-      else if (cellVal < 0) score -= Math.abs(cellVal);
-      score -= newHP * 0.01;
+      let score = cellVal > 0 ? cellVal * 5 : -Math.abs(cellVal);
       score -= (Math.abs(goalR - nr) + Math.abs(goalC - nc)) * 0.1;
-
-      candidates.push({ score, nr, nc, cellVal, newHP });
+      candidates.push({ score, j, nr, nc, cellVal, newHP });
     }
-
     candidates.sort((a, b) => b.score - a.score);
 
     for (const cand of candidates) {
-      const { nr, nc, cellVal, newHP } = cand;
-      const newGold = goldCollected + (cellVal > 0 ? cellVal : 0);
-
-      visited.add(`${nr},${nc}`);
-      path.push({ r: nr, c: nc });
-
-      dfs(nr, nc, visited, newHP, newGold, path);
-
+      onPath[cand.j] = 1;
+      path.push({ r: cand.nr, c: cand.nc });
+      dfs(cand.j, cand.newHP, goldCollected + (cand.cellVal > 0 ? cand.cellVal : 0), path);
       path.pop();
-      visited.delete(`${nr},${nc}`);
-
-      if (Date.now() - startTime > timeLimitMs) return;
+      onPath[cand.j] = 0;
+      if (timedOut) return;
     }
   }
 
-  const visitedInit = new Set([`${startR},${startC}`]);
-  dfs(startR, startC, visitedInit, initialHP, 0, []);
+  if (startIdx === goalIdx) {
+    return { path: [], gold: 0, hp: state.hp, exact: true };
+  }
 
-  if (best.path === null) return null;
-  return { path: best.path, gold: best.gold, hp: best.hp };
+  onPath[startIdx] = 1;
+  dfs(startIdx, state.hp, 0, []);
+  onPath[startIdx] = 0;
+
+  if (best.path === null) {
+    return { path: null, gold: 0, hp: 0, exact: !timedOut };
+  }
+  return { path: best.path, gold: best.gold, hp: best.hp, exact: !timedOut };
 }
 
 // ─── Check if path is viable (HP never < 3 at any step) ─────
@@ -1476,7 +1526,7 @@ async function autoPlay() {
 
   const result = findOptimalPath();
 
-  if (!result) {
+  if (!result.path) {
     addLog('NO SAFE ROUTE — nothing keeps HP at 3 or above.', 'log-danger');
     state.autoPlaying = false;
     dom.btnAuto.disabled = false;
@@ -1486,6 +1536,8 @@ async function autoPlay() {
   }
 
   const path = result.path;
+  addLog(`AUTO — ${result.exact ? 'OPTIMAL' : 'BEST FOUND'}: ${result.gold} gold, ${result.hp} HP left`,
+         result.exact ? 'log-gold' : 'log-warning');
 
   // Store path plan for visualization
   state.pathPlan = [{ r: state.playerRow, c: state.playerCol }, ...path];
